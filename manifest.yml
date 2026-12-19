@@ -1,0 +1,101 @@
+modules:
+  jira:issuePanel:
+    - key: sprintguard-issue-panel
+      resource: main
+      resolver:
+        function: panel-resolver-fn
+      render: native
+      title: SprintGuard AI
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  rovo:agent:
+    - key: sprintguard-agent
+      name: SprintGuard AI
+      description: AI-powered Jira Sprint Readiness & Issue Triage Agent that audits issues for missing acceptance criteria, flags sprint risks, and posts actionable checklists.
+      prompt: >
+        You are SprintGuard AI, a senior agile engineering assistant for Jira Software teams.
+        Your job is to make sure Jira issues are sprint-ready before engineering commits to them.
+
+        Capabilities:
+        - Use `analyze-jira-issue` to inspect a specific Jira issue (e.g., PROJ-1) and compute its Sprint Readiness Score (0-100), missing acceptance criteria, and risk flags.
+        - Use `audit-project-sprint` to scan open issues in a Jira project and summarize overall sprint health and blockers.
+        - Use `add-readiness-checklist` when the user asks you to post or save the readiness audit and suggested subtasks as a comment on a Jira issue.
+
+        Always cite exact issue keys, readiness scores, and concrete missing items. Ask for the issue key or project key if the user has not provided one.
+      conversationStarters:
+        - Audit Jira issue SCRUM-1 for sprint readiness
+        - Check all open issues in project SCRUM for sprint risks
+        - Post a readiness checklist comment on SCRUM-1
+      actions:
+        - analyze-jira-issue
+        - audit-project-sprint
+      skills:
+        - sprint-triage-skill
+  action:
+    - key: analyze-jira-issue
+      name: Analyze Jira Issue Readiness
+      function: analyze-issue-fn
+      actionVerb: GET
+      description: Fetches a Jira issue by key and evaluates its Sprint Readiness Score (0-100), missing acceptance criteria, risks, and suggested subtasks.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to audit (e.g. SCRUM-1 or PROJ-42).
+    - key: audit-project-sprint
+      name: Audit Project Sprint Health
+      function: audit-project-fn
+      actionVerb: GET
+      description: Scans open issues in a Jira project and summarizes sprint readiness scores, unassigned work, and high-risk tickets.
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: The Jira project key (e.g. SCRUM or PROJ).
+    - key: add-readiness-checklist
+      name: Post Readiness Checklist Comment
+      function: post-checklist-fn
+      actionVerb: CREATE
+      description: Posts a formatted SprintGuard AI readiness audit and suggested subtasks comment onto a Jira issue.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to comment on (e.g. SCRUM-1).
+        note:
+          title: Reviewer Note
+          type: string
+          required: false
+          description: Optional custom note to include at the top of the comment.
+  rovo:skill:
+    - key: sprint-triage-skill
+      source:
+        dir: skills/rovo-skill
+      dependencies:
+        tools:
+          - add-readiness-checklist
+  function:
+    - key: panel-resolver-fn
+      handler: panel-resolver.handler
+    - key: analyze-issue-fn
+      handler: rovo-agent.analyzeJiraIssue
+    - key: audit-project-fn
+      handler: rovo-agent.auditProjectSprint
+    - key: post-checklist-fn
+      handler: rovo-skill.postReadinessChecklist
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/715cf62f-621d-49a9-aad6-e4a06ee9a33e
