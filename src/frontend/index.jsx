@@ -15,12 +15,12 @@ import { invoke } from "@forge/bridge";
 const App = () => {
   const [audit, setAudit] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [posting, setPosting] = useState(false);
-  const [commentStatus, setCommentStatus] = useState(null);
+  const [busyAction, setBusyAction] = useState(null);
+  const [actionStatus, setActionStatus] = useState(null);
 
-  const loadAudit = async () => {
+  const loadAudit = async (preserveStatus = false) => {
     setLoading(true);
-    setCommentStatus(null);
+    if (!preserveStatus) setActionStatus(null);
     try {
       const res = await invoke("getReadinessAudit");
       setAudit(res);
@@ -35,19 +35,21 @@ const App = () => {
     loadAudit();
   }, []);
 
-  const handlePostChecklist = async () => {
-    setPosting(true);
+  const runAction = async (actionName, resolverKey, successFormatter) => {
+    setBusyAction(actionName);
+    setActionStatus(null);
     try {
-      const res = await invoke("postChecklistComment", {});
+      const res = await invoke(resolverKey, {});
       if (res?.ok) {
-        setCommentStatus({ type: "success", text: `Checklist comment posted (ID: ${res.commentId}).` });
+        setActionStatus({ type: "success", text: successFormatter(res) });
+        await loadAudit(true);
       } else {
-        setCommentStatus({ type: "error", text: res?.error || "Failed to post comment." });
+        setActionStatus({ type: "error", text: res?.error || `${actionName} failed.` });
       }
     } catch (err) {
-      setCommentStatus({ type: "error", text: err?.message || "Failed to post comment." });
+      setActionStatus({ type: "error", text: err?.message || `${actionName} failed.` });
     } finally {
-      setPosting(false);
+      setBusyAction(null);
     }
   };
 
@@ -82,28 +84,60 @@ const App = () => {
           <Heading size="small">SprintGuard AI — {audit.readinessScore}/100</Heading>
           <Badge appearance={badgeAppearance}>{audit.verdict}</Badge>
         </Inline>
-        <Inline space="space.100">
-          <Button appearance="subtle" onClick={loadAudit}>
-            Re-scan
-          </Button>
-          <Button appearance="primary" isDisabled={posting} onClick={handlePostChecklist}>
-            {posting ? "Posting..." : "Post Checklist Comment"}
-          </Button>
-        </Inline>
+        <Button appearance="subtle" isDisabled={Boolean(busyAction)} onClick={() => loadAudit()}>
+          Re-scan
+        </Button>
       </Inline>
 
-      {commentStatus && (
-        <SectionMessage appearance={commentStatus.type === "success" ? "confirmation" : "error"}>
-          <Text>{commentStatus.text}</Text>
+      <Inline space="space.100">
+        {audit.assignee === "Unassigned" && (
+          <Button
+            appearance="default"
+            isDisabled={Boolean(busyAction)}
+            onClick={() => runAction("assign", "assignToMe", (r) => `Assigned to ${r.assignee}.`)}
+          >
+            {busyAction === "assign" ? "Assigning..." : "Assign to Me"}
+          </Button>
+        )}
+        <Button
+          appearance="default"
+          isDisabled={Boolean(busyAction)}
+          onClick={() =>
+            runAction("desc", "addSuggestedDescription", () => "Description & Acceptance Criteria added to issue.")
+          }
+        >
+          {busyAction === "desc" ? "Updating..." : "Add Description & AC"}
+        </Button>
+        <Button
+          appearance="default"
+          isDisabled={Boolean(busyAction)}
+          onClick={() =>
+            runAction("subtasks", "createSubtasks", (r) => `Created subtasks: ${r.createdKeys.join(", ")}`)
+          }
+        >
+          {busyAction === "subtasks" ? "Creating..." : "Create Suggested Subtasks"}
+        </Button>
+        <Button
+          appearance="primary"
+          isDisabled={Boolean(busyAction)}
+          onClick={() =>
+            runAction("comment", "postChecklistComment", (r) => `Checklist comment posted (ID: ${r.commentId}).`)
+          }
+        >
+          {busyAction === "comment" ? "Posting..." : "Post Checklist Comment"}
+        </Button>
+      </Inline>
+
+      {actionStatus && (
+        <SectionMessage appearance={actionStatus.type === "success" ? "confirmation" : "error"}>
+          <Text>{actionStatus.text}</Text>
         </SectionMessage>
       )}
 
       <Box>
-        <Stack space="space.075">
-          <Text>
-            Assignee: {audit.assignee} · Priority: {audit.priority} · Status: {audit.status}
-          </Text>
-        </Stack>
+        <Text>
+          Assignee: {audit.assignee} · Due: {audit.dueDate} · Priority: {audit.priority} · Status: {audit.status} · Subtasks: {audit.subtasksCount}
+        </Text>
       </Box>
 
       {audit.missingItems?.length > 0 ? (

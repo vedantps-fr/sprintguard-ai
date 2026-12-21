@@ -24,42 +24,40 @@ export function evaluateIssueReadiness(issue) {
   const summary = String(fields.summary || "").trim();
   const descriptionText = extractPlainText(fields.description);
   const assignee = fields.assignee?.displayName || null;
+  const dueDate = fields.duedate || null;
   const priority = fields.priority?.name || "Unset";
   const status = fields.status?.name || "Unknown";
   const issueType = fields.issuetype?.name || "Task";
   const labels = Array.isArray(fields.labels) ? fields.labels : [];
+  const subtasksCount = Array.isArray(fields.subtasks) ? fields.subtasks.length : 0;
 
   let score = 0;
   const missingItems = [];
   const risks = [];
 
-  // 1. Clear summary (20 pts)
   if (summary.length >= 15) {
     score += 20;
   } else {
     missingItems.push("Expand issue summary to clearly describe the deliverable (15+ chars).");
   }
 
-  // 2. Detailed description (25 pts)
   if (descriptionText.length >= 40) {
     score += 25;
   } else {
-    missingItems.push("Add context/scope in the description (currently missing or too brief).");
+    missingItems.push("Add a clear description (goals, implementation plan, and watchouts).");
     risks.push("Scope ambiguity: engineers may interpret requirements differently.");
   }
 
-  // 3. Acceptance criteria (30 pts)
   const hasAC = /\b(acceptance criteria|given\s+.+when\s+.+then|checklist|definition of done|expected behavior)\b/i.test(
     descriptionText
   );
   if (hasAC) {
     score += 30;
   } else {
-    missingItems.push("Define explicit Acceptance Criteria (e.g. Given/When/Then or testable checklist).");
+    missingItems.push("Define explicit Acceptance Criteria (Given/When/Then or testable checklist).");
     risks.push("No testable Acceptance Criteria — QA sign-off may block sprint completion.");
   }
 
-  // 4. Assignee set (15 pts)
   if (assignee) {
     score += 15;
   } else {
@@ -67,28 +65,30 @@ export function evaluateIssueReadiness(issue) {
     risks.push("Unassigned issue — no clear owner.");
   }
 
-  // 5. Priority / Labels metadata (10 pts)
-  if (priority !== "Unset" || labels.length > 0) {
+  if (priority !== "Unset" || labels.length > 0 || dueDate) {
     score += 10;
   } else {
-    missingItems.push("Set priority or component labels for triage.");
+    missingItems.push("Set priority, due date, or labels for sprint triage.");
   }
 
   const verdict = score >= 80 ? "SPRINT_READY" : score >= 50 ? "NEEDS_REFINEMENT" : "HIGH_RISK_BLOCKER";
 
   const suggestedSubtasks = [
     `Implement core ${issueType.toLowerCase()} logic for: ${summary || issue.key}`,
-    "Add unit/integration tests covering acceptance criteria",
-    "Code review, documentation update, and QA verification"
+    `Add unit and integration tests for ${summary || issue.key}`,
+    `Review, document, and QA ${summary || issue.key}`
   ];
 
   return {
     issueKey: issue.key,
+    projectKey: fields.project?.key || issue.key.split("-")[0],
     summary,
     issueType,
     status,
     priority,
+    dueDate: dueDate || "No due date",
     assignee: assignee || "Unassigned",
+    subtasksCount,
     readinessScore: score,
     verdict,
     missingItems,
@@ -104,7 +104,7 @@ export async function analyzeJiraIssue(payload) {
   }
 
   const res = await api.asUser().requestJira(
-    route`/rest/api/3/issue/${issueKey}?fields=summary,description,assignee,priority,status,issuetype,labels`,
+    route`/rest/api/3/issue/${issueKey}?fields=summary,description,assignee,duedate,priority,status,issuetype,labels,subtasks,project`,
     { headers: { Accept: "application/json" } }
   );
 
@@ -125,7 +125,7 @@ export async function auditProjectSprint(payload) {
 
   const jql = `project = "${projectKey}" AND statusCategory != Done ORDER BY updated DESC`;
   const res = await api.asUser().requestJira(
-    route`/rest/api/3/search/jql?jql=${jql}&maxResults=15&fields=summary,description,assignee,priority,status,issuetype,labels`,
+    route`/rest/api/3/search/jql?jql=${jql}&maxResults=15&fields=summary,description,assignee,duedate,priority,status,issuetype,labels,subtasks,project`,
     { headers: { Accept: "application/json" } }
   );
 
